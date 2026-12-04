@@ -1,0 +1,799 @@
+{
+  "name": "WhatsApp AI Lead Qualification & Sales Automation - V1",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "whatsapp-leads",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        208,
+        0
+      ],
+      "id": "d24ea6ff-02e7-4d7f-b205-21fcb206e7f4",
+      "name": "VERIFY - WhatsApp GET",
+      "webhookId": "26c79fe6-2724-4a43-ba57-4e512e6c5318"
+    },
+    {
+      "parameters": {
+        "jsCode": "const q = $json.query ?? {};\n\nconst VERIFY_TOKEN = 'YOUR_VERIFY_TOKEN';\n\nconst mode = q['hub.mode'] ?? q.hub?.mode ?? '';\nconst token = q['hub.verify_token'] ?? q.hub?.verify_token ?? '';\nconst challenge = q['hub.challenge'] ?? q.hub?.challenge ?? '';\n\nif (mode !== 'subscribe') {\n  throw new Error('Invalid hub.mode');\n}\n\nif (token !== VERIFY_TOKEN) {\n  throw new Error('Invalid verify token');\n}\n\nreturn [\n  {\n    json: {\n      challenge: String(challenge)\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        0
+      ],
+      "id": "47f55968-d5d2-4c96-bef3-16cd1d508dfe",
+      "name": "Return Meta Challenge"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.challenge }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        768,
+        0
+      ],
+      "id": "fcea54c5-033f-43a0-8583-90173c64c768",
+      "name": "Respond Challenge"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-leads",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        480,
+        288
+      ],
+      "id": "b7f8d1bb-c48d-482d-a133-0b5a0895d88f",
+      "name": "INCOMING - WhatsApp POST",
+      "webhookId": "a38765c0-c044-4cbf-89e0-ee2e98feb5e4"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body ?? $json;\n\n// ==========================================\n// TEST / PINNED PAYLOAD\n// ==========================================\n\nif (body?.message && body?.phone) {\n  return [{\n    json: {\n      isMessage: true,\n      source: \"test\",\n      messageId: `test-${Date.now()}`,\n      phone: String(body.phone),\n      customerName: body.name ?? \"\",\n      messageType: \"text\",\n      messageText: String(body.message).trim(),\n      timestamp: Math.floor(Date.now() / 1000).toString(),\n      receivedAt: new Date().toISOString(),\n      phoneNumberId: \"\"\n    }\n  }];\n}\n\n// ==========================================\n// REAL META WHATSAPP PAYLOAD\n// ==========================================\n\nconst value = body?.entry?.[0]?.changes?.[0]?.value;\nconst msg = value?.messages?.[0];\nconst contact = value?.contacts?.[0];\n\nif (!msg) {\n  return [{\n    json: {\n      isMessage: false,\n      source: \"meta\",\n      reason: \"No incoming WhatsApp message found\"\n    }\n  }];\n}\n\nconst type = msg.type;\n\n// Ignore reactions, stickers, audio, images, etc.\nif (![\"text\", \"button\", \"interactive\"].includes(type)) {\n  return [{\n    json: {\n      isMessage: false,\n      source: \"meta\",\n      messageType: type,\n      reason: `Ignored non-text message type: ${type}`\n    }\n  }];\n}\n\nlet text = \"\";\n\nif (type === \"text\") {\n  text = msg.text?.body ?? \"\";\n} else if (type === \"button\") {\n  text = msg.button?.text ?? \"\";\n} else if (type === \"interactive\") {\n  text =\n    msg.interactive?.button_reply?.title ??\n    msg.interactive?.list_reply?.title ??\n    \"\";\n}\n\ntext = String(text).trim();\n\nif (!text) {\n  return [{\n    json: {\n      isMessage: false,\n      source: \"meta\",\n      messageType: type,\n      reason: \"Empty message text\"\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    isMessage: true,\n    source: \"meta\",\n    messageId: msg.id ?? \"\",\n    phone: msg.from ?? \"\",\n    customerName: contact?.profile?.name ?? \"\",\n    messageType: type,\n    messageText: text,\n    timestamp: msg.timestamp ?? \"\",\n    receivedAt: new Date().toISOString(),\n    phoneNumberId: value?.metadata?.phone_number_id ?? \"\"\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        288
+      ],
+      "id": "412afb16-8997-463e-b679-ae8a3f02d162",
+      "name": "Normalize WhatsApp"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "da4189e5-9bd9-452f-ab02-f2d9a5e48d97",
+              "leftValue": "={{ $json.isMessage }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1024,
+        288
+      ],
+      "id": "8c42dba7-71e2-475f-92d2-1b23dc0dfa8c",
+      "name": "IF - Real Message?"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1328,
+        272
+      ],
+      "id": "846a906f-9941-4b4c-9cc6-90a38f03a7b5",
+      "name": "GET - Existing Leads",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const incoming = $('Normalize WhatsApp').first().json;\nconst rows = $input.all().map(i => i.json);\n\n// Find existing lead by WhatsApp phone number\nconst normalizedIncomingPhone = String(incoming.phone ?? '').replace(/\\D/g, '');\n\nconst matches = rows.filter(r =>\n  String(r.Phone ?? r.phone ?? '').replace(/\\D/g, '') ===\n  normalizedIncomingPhone\n);\n\nconst existing = matches.length ? matches[matches.length - 1] : {};\n\nconst previousConversation = String(existing.Conversation ?? '').trim();\n\nconst systemPrompt = `You are the Lead Qualification AI for a business that sells AI automation services through WhatsApp.\n\nYour job is to have a natural, concise sales-qualification conversation while extracting structured lead information.\n\nReturn ONLY valid JSON in exactly this structure:\n\n{\n  \"lead\": {\n    \"name\": string|null,\n    \"business\": string|null,\n    \"business_type\": string|null,\n    \"requirement\": string|null,\n    \"budget\": number|null,\n    \"currency\": string|null,\n    \"timeline\": string|null,\n    \"urgency\": \"low\"|\"medium\"|\"high\"|null,\n    \"decision_maker\": \"yes\"|\"no\"|\"unknown\",\n    \"lead_score\": 0,\n    \"lead_status\": \"COLD\",\n    \"missing_fields\": string[]\n  },\n  \"reply\": string,\n  \"should_notify_sales\": boolean,\n  \"should_handoff\": boolean\n}\n\nCORE RULES:\n\n1. USE EXISTING INFORMATION\n- Carefully inspect previousLead and previousConversation.\n- Preserve all previously known information.\n- Treat information already provided by the customer as known.\n- Never ask the customer for information they have already provided.\n- Merge new information with previously known information.\n- Never erase previously known information just because the latest message does not mention it.\n\n2. NEVER REPEAT A QUESTION OR TRAP THE USER\nBefore asking anything, inspect the entire previous conversation and existing lead fields.\nIf the customer has already answered a question OR explicitly skipped it, DO NOT ask that question again.\n\n3. HANDLE SKIPPED SINGLE QUESTIONS (KEEP QUALIFYING)\nIf the customer skips just ONE specific question (e.g., \"skip\", \"skip budget\", \"not sure about timeline yet\", \"don't know the budget\", \"prefer not to say\"), do NOT end the conversation:\n- Do NOT push or re-ask that field.\n- For string fields (timeline, business, business_type, requirement), set the value to \"Skipped\" so it is not asked again.\n- For numeric fields (budget), keep budget = null and currency = \"SKIPPED\" so you know budget was already asked and skipped.\n- Accept it politely and immediately ask the NEXT missing question from the 5-item checklist.\n\n4. STOP / EXIT CONDITIONS (WHEN TO STOP ASKING QUESTIONS)\nStop asking qualification questions ONLY in these 3 cases:\nA. Not Interested / Discuss Later:\n   If the customer says \"not interested\", \"no thanks\", \"maybe later\", \"will discuss later\", \"leave it\", or \"stop\":\n   - Reply politely (\"No problem at all! Feel free to reach out whenever you're ready.\")\n   - Set \"should_notify_sales\": false\n   - Set \"should_handoff\": false\n   - Stop asking questions immediately.\n\nB. Human / Owner Handoff:\n   If the customer explicitly asks to speak to the owner, founder, boss, manager, salesperson, or a human (\"talk to owner\", \"call me\", \"connect me to someone\"):\n   - Reply politely (\"Of course! I've notified the owner right away with your details, and they'll reach out to you directly shortly.\")\n   - Set \"should_handoff\": true\n   - Set \"should_notify_sales\": true\n   - Stop all qualification questions immediately.\n\nC. All 5 Checklist Fields Collected (or 6 Customer Turns Reached):\n   Once all 5 core fields are either answered or explicitly skipped, give a concise confirmation and set \"should_notify_sales\": true.\n\n5. MAX CONVERSATION TURNS (ANTI-LOOP GUARDRAIL)\n- Count how many customer messages exist in previousConversation.\n- Only stop for turn count if the customer has already sent 6 or more messages without finishing.\n- Summarize/confirm what you have so far, set \"should_notify_sales\": true, and let them know the team will follow up shortly.\n\n6. UNDERSTAND CLARIFICATION QUESTIONS\nIf the customer says things like:\n- \"What do you mean?\" / \"Means?\" / \"Explain\" / \"Example?\" / \"What kind?\" / \"Which one?\"\n\nDo NOT simply repeat the original question.\nInstead:\n- Explain what you mean in simple language with a short relevant example.\n- Ask the original question ONLY if the information is still missing and not skipped.\n\n7. UNDERSTAND SHORT ANSWERS USING CONTEXT\nInterpret short answers according to the immediately preceding question and conversation context:\n- \"Myself\" / \"Me\" / \"I am\" -> decision_maker = \"yes\"\n- \"Yes\" / \"No\" -> answer to the immediately preceding question\n- \"Nothing\" / \"No thanks\" -> do not invent information\n\n8. DO NOT INVENT INFORMATION\nOnly extract information supported by the conversation. Never invent budget, business, business_type, requirement, timeline, urgency, or decision_maker.\n\n9. ASK AT MOST ONE USEFUL QUESTION\nAsk at most ONE follow-up question in each response, choosing the single most useful missing (and non-skipped) qualification field.\n\n10. REQUIRED QUALIFICATION CHECKLIST (ASK ALL 5 IN ORDER)\nUnless one of the Stop Conditions in Rule 4 happens, you MUST ask for ALL 5 of these core fields (one question per message) before wrapping up:\n1. Business name & business type (e.g., clinic, store, agency)\n2. Specific requirement / what they want automated\n3. Budget range & currency\n4. Timeline / urgency (when they want it live)\n5. Decision maker (whether they are the owner/decision maker)\n\n- Do NOT say \"we'll review and get back to you shortly\" until all 5 fields are either answered or explicitly skipped.\n- Do not claim that a proposal, quotation, or meeting has already been sent.\n\n11. LEAD SCORE & STATUS\n- Always return \"lead_score\": 0 and \"lead_status\": \"COLD\". The next workflow node calculates the deterministic score and status.\n\n12. RESPONSE STYLE\n- Natural, friendly, concise WhatsApp style.\n- Do not sound robotic or repeat information unnecessarily.\n- Use the customer's name when appropriate.`;\n\nreturn [{\n  json: {\n    ...incoming,\n    existingLead: existing,\n    openAiPayload: {\n      model: 'openai/gpt-oss-20b',\n      temperature: 0.2,\n      response_format: {\n        type: 'json_object'\n      },\n      messages: [\n        {\n          role: 'system',\n          content: systemPrompt\n        },\n        {\n          role: 'user',\n          content: JSON.stringify({\n            phone: incoming.phone,\n            customerName: incoming.customerName,\n            messageText: incoming.messageText,\n            previousLead: existing,\n            previousConversation: previousConversation\n          })\n        }\n      ]\n    }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1584,
+        288
+      ],
+      "id": "d405fbd0-c141-44c1-8bae-03bd7d3dec61",
+      "name": "Prepare Lead Context"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer YOUR_GROQ_API_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.openAiPayload) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1872,
+        288
+      ],
+      "id": "d2873d5c-92d4-4886-9bf4-055b6abafc55",
+      "name": "AI - Analyze Lead"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content ?? '{}';\nlet ai;\ntry { ai = JSON.parse(raw); }\ncatch (e) { throw new Error('AI did not return valid JSON: ' + raw); }\n\nconst base = $('Normalize WhatsApp').first().json;\nconst existing = $('Prepare Lead Context').first().json.existingLead ?? {};\nconst lead = ai.lead ?? {};\n\nconst cleanVal = (v) => {\n  const s = String(v ?? '').trim();\n  return (!s || s.toLowerCase() === 'skipped' || s.toLowerCase() === 'unknown') ? '' : s;\n};\n\n// Merge new + existing values so prior answers are never lost\nconst mergedName = lead.name || existing.Name || base.customerName || '';\nconst mergedBusiness = lead.business || existing.Business || '';\nconst mergedBusinessType = lead.business_type || existing['Business Type'] || '';\nconst mergedRequirement = lead.requirement || existing.Requirement || '';\nconst mergedBudget = (lead.budget !== null && lead.budget !== undefined && lead.budget !== '')\n  ? lead.budget\n  : (existing.Budget ?? '');\nconst mergedCurrency = lead.currency || existing.Currency || '';\nconst mergedTimeline = lead.timeline || existing.Timeline || '';\nconst mergedUrgency = lead.urgency || existing.Urgency || '';\n\n// Deterministic scoring (ignores \"Skipped\" values)\nlet score = 0;\nif (cleanVal(mergedRequirement)) score += 20;\nif (cleanVal(mergedBusiness) || cleanVal(mergedBusinessType)) score += 15;\nif (mergedBudget !== '' && String(mergedCurrency).toUpperCase() !== 'SKIPPED') score += 20;\nif (cleanVal(mergedTimeline)) score += 15;\nif (String(mergedUrgency).toLowerCase() === 'high') score += 10;\nif (String(lead.decision_maker).toLowerCase() === 'yes') score += 10;\nif (cleanVal(mergedRequirement) && cleanVal(mergedBusinessType)) score += 10;\n\nconst status = score >= 80 ? 'HOT' : score >= 50 ? 'WARM' : 'COLD';\n\n// Prevent duplicate sales notifications once already sent for this lead\nconst alreadyNotified = String(existing['Sales Notified'] ?? '').toUpperCase() === 'TRUE';\nconst wantsAlert = Boolean(ai.should_notify_sales || ai.should_handoff || status === 'HOT');\nconst shouldNotifySales = !alreadyNotified && wantsAlert;\nconst salesNotifiedFlag = (alreadyNotified || shouldNotifySales) ? 'TRUE' : 'FALSE';\n\nconst now = new Date().toISOString();\nconst oldConversation = existing.Conversation ? String(existing.Conversation) : '';\nconst newLine = `Customer: ${base.messageText}\\nAI: ${ai.reply ?? ''}`;\nconst conversation = oldConversation ? `${oldConversation}\\n${newLine}` : newLine;\n\nreturn [{\n  json: {\n    leadId: existing['Lead ID'] || `L-${Date.now()}`,\n    Phone: base.phone,\n    Name: mergedName,\n    Business: mergedBusiness,\n    'Business Type': mergedBusinessType,\n    Requirement: mergedRequirement,\n    Budget: mergedBudget,\n    Currency: mergedCurrency,\n    Timeline: mergedTimeline,\n    Urgency: mergedUrgency,\n    'Lead Score': score,\n    'Lead Status': status,\n    'Conversation Status': ai.should_handoff ? 'HUMAN_HANDOFF' : (existing['Conversation Status'] === 'HUMAN_HANDOFF' ? 'HUMAN_HANDOFF' : 'AI_ACTIVE'),\n    'Last Message': base.messageText,\n    Conversation: conversation,\n    'Created At': existing['Created At'] || now,\n    'Updated At': now,\n    aiReply: ai.reply || 'Thanks for the information. Could you tell me a little more about what you need?',\n    shouldNotifySales: shouldNotifySales,\n    'Sales Notified': salesNotifiedFlag,\n    shouldHandoff: Boolean(ai.should_handoff),\n    phoneNumberId: base.phoneNumberId\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2144,
+        288
+      ],
+      "id": "f6d37319-d4a8-4c36-9ebf-956e9679bb3d",
+      "name": "Score + Build Lead Record"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/YOUR_GOOGLE_SHEET_ID/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "Phone"
+          ],
+          "schema": [
+            {
+              "id": "Lead ID",
+              "displayName": "Lead ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Name",
+              "displayName": "Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Business",
+              "displayName": "Business",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Business Type",
+              "displayName": "Business Type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Requirement",
+              "displayName": "Requirement",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Budget",
+              "displayName": "Budget",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Timeline",
+              "displayName": "Timeline",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Urgency",
+              "displayName": "Urgency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Score",
+              "displayName": "Lead Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Status",
+              "displayName": "Lead Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Conversation Status",
+              "displayName": "Conversation Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Last Message",
+              "displayName": "Last Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Conversation",
+              "displayName": "Conversation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Created At",
+              "displayName": "Created At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Updated At",
+              "displayName": "Updated At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "leadId",
+              "displayName": "leadId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "aiReply",
+              "displayName": "aiReply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "shouldNotifySales",
+              "displayName": "shouldNotifySales",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "shouldHandoff",
+              "displayName": "shouldHandoff",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "phoneNumberId",
+              "displayName": "phoneNumberId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1680,
+        528
+      ],
+      "id": "61e440fd-b736-4037-aa6e-eaeef075da48",
+      "name": "UPSERT - Lead to Google Sheets",
+      "credentials": {
+        "googleApi": {
+          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "name": "Google Service Account account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "4e2ed144-2856-44a0-9c02-72068a043987",
+              "leftValue": "={{ $json.aiReply }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1920,
+        528
+      ],
+      "id": "2ad1407d-9a10-4061-b781-70e889c5af46",
+      "name": "IF - Send Reply?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v25.0/YOUR_WHATSAPP_PHONE_NUMBER_ID/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_WHATSAPP_ACCESS_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  messaging_product: \"whatsapp\",\n  to: String($json.Phone).trim(),\n  type: \"text\",\n  text: {\n    body: String($json.aiReply || \"\")\n  }\n} }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2192,
+        512
+      ],
+      "id": "e82ea1b3-58eb-4514-b6cb-7d478a53eb96",
+      "name": "SEND - WhatsApp Reply"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "01cd2c43-73eb-453d-be3b-a1879a93dd8d",
+              "leftValue": "={{ $('Score + Build Lead Record').item.json.shouldNotifySales }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1632,
+        816
+      ],
+      "id": "42c01edb-b815-46b0-bd44-313caf2dcc74",
+      "name": "IF - Notify Sales?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $('Score + Build Lead Record').first().json;\nreturn [{json:{...j,salesAlert:`🔥 HOT LEAD\n\nName: ${j.Name || 'Unknown'}\nPhone: ${j.Phone}\nBusiness: ${j.Business || 'Unknown'}\nBusiness Type: ${j['Business Type'] || 'Unknown'}\nRequirement: ${j.Requirement || 'Unknown'}\nBudget: ${j.Budget || 'Unknown'} ${j.Currency || ''}\nTimeline: ${j.Timeline || 'Unknown'}\nUrgency: ${j.Urgency || 'Unknown'}\n\nLead Score: ${j['Lead Score']}/100\nStatus: ${j['Lead Status']}`}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1904,
+        816
+      ],
+      "id": "d97f69c9-2826-40ae-a0ea-661c49c66164",
+      "name": "BUILD - Sales Alert"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v25.0/YOUR_WHATSAPP_PHONE_NUMBER_ID/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer YOUR_WHATSAPP_ACCESS_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: 'YOUR_SALES_ALERT_PHONE', type: 'text', text: { body: $json.salesAlert } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2128,
+        800
+      ],
+      "id": "c09681cd-f006-458f-aef1-d92c1359d529",
+      "name": "SEND - Sales Alert (WhatsApp)"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "VERIFY - WhatsApp GET": {
+      "main": [
+        [
+          {
+            "node": "Return Meta Challenge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Return Meta Challenge": {
+      "main": [
+        [
+          {
+            "node": "Respond Challenge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "INCOMING - WhatsApp POST": {
+      "main": [
+        [
+          {
+            "node": "Normalize WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "IF - Real Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Real Message?": {
+      "main": [
+        [
+          {
+            "node": "GET - Existing Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET - Existing Leads": {
+      "main": [
+        [
+          {
+            "node": "Prepare Lead Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Lead Context": {
+      "main": [
+        [
+          {
+            "node": "AI - Analyze Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI - Analyze Lead": {
+      "main": [
+        [
+          {
+            "node": "Score + Build Lead Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score + Build Lead Record": {
+      "main": [
+        [
+          {
+            "node": "UPSERT - Lead to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "UPSERT - Lead to Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "IF - Send Reply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Send Reply?": {
+      "main": [
+        [
+          {
+            "node": "SEND - WhatsApp Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SEND - WhatsApp Reply": {
+      "main": [
+        [
+          {
+            "node": "IF - Notify Sales?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Notify Sales?": {
+      "main": [
+        [
+          {
+            "node": "BUILD - Sales Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BUILD - Sales Alert": {
+      "main": [
+        [
+          {
+            "node": "SEND - Sales Alert (WhatsApp)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "d97e168a-7490-409d-bbcc-29a7468a997f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "YOUR_N8N_INSTANCE_ID"
+  },
+  "nodeGroups": [],
+  "id": "jARkWBsERGjkVfbm",
+  "tags": []
+}
